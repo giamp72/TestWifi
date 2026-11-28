@@ -149,10 +149,11 @@
                 </div>
                 <div class="form-group" style="flex: 3;">
                     <label>Token (32 char hex)</label>
-                    <input type="text" id="roborockToken" value="" placeholder="Token 32 caratteri hex">
+                    <input type="password" id="roborockToken" value="" placeholder="Token 32 caratteri hex" autocomplete="off">
                 </div>
-                <div class="form-group checkbox-group" style="align-self: flex-end; flex: 1;">
-                    <button class="btn btn-primary" id="btnRbSaveConfig" onclick="roborockSaveConfig()" style="height: 38px;">💾 Applica Config</button>
+                <div class="form-group checkbox-group" style="align-self: flex-end; flex: 1; gap: 6px;">
+                    <button class="btn btn-primary" id="btnRbSaveConfig" onclick="roborockSaveConfig()" style="height: 38px;">💾 Salva Config</button>
+                    <button class="btn btn-secondary" id="btnRbForgetToken" onclick="roborockForgetToken()" style="height: 38px; display: none;">🗑️ Dimentica token</button>
                 </div>
             </div>
             

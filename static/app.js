@@ -546,16 +546,54 @@ async function roborockSaveConfig() {
         const data = await resp.json();
         if (data.success) {
             showRoborockMsg('success', data.message);
-            updateRoborockControls();
+            setRoborockTokenSaved(data.has_token);
             if (hasRoborockToken()) roborockGetStatus();
         }
         else { showRoborockMsg('error', data.error); }
     } catch (e) { showRoborockMsg('error', 'Errore: ' + e.message); }
-    finally { btn.disabled = false; btn.textContent = '💾 Applica Config'; }
+    finally { btn.disabled = false; btn.textContent = '💾 Salva Config'; }
+}
+
+// Il token salvato resta sul server: qui sappiamo solo se esiste.
+let roborockTokenSaved = false;
+
+function setRoborockTokenSaved(saved) {
+    roborockTokenSaved = !!saved;
+    const field = document.getElementById('roborockToken');
+    field.value = '';  // non lasciare il token in chiaro nella pagina
+    field.placeholder = saved ? '✅ Token salvato (scrivine uno nuovo per sostituirlo)' : 'Token 32 caratteri hex';
+    document.getElementById('btnRbForgetToken').style.display = saved ? '' : 'none';
+    updateRoborockControls();
 }
 
 function hasRoborockToken() {
-    return /^[0-9a-fA-F]{32}$/.test(document.getElementById('roborockToken').value.trim());
+    const typed = document.getElementById('roborockToken').value.trim();
+    return typed === '' ? roborockTokenSaved : /^[0-9a-fA-F]{32}$/.test(typed);
+}
+
+async function loadRoborockConfig() {
+    try {
+        const data = await (await fetch('/api/roborock/config')).json();
+        if (data.ip) document.getElementById('roborockIp').value = data.ip;
+        setRoborockTokenSaved(data.has_token);
+        if (data.ip && data.has_token) roborockGetStatus();
+    } catch (e) {
+        console.error('Errore caricamento config Roborock:', e);
+    }
+}
+
+async function roborockForgetToken() {
+    const ip = document.getElementById('roborockIp').value.trim();
+    try {
+        const resp = await fetch('/api/roborock/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ip: ip, forget_token: true }) });
+        const data = await resp.json();
+        if (data.success) {
+            roborockConnected = false;
+            setRoborockTokenSaved(false);
+            document.getElementById('roborockStatusDetail').style.display = 'none';
+            showRoborockMsg('success', 'Token cancellato');
+        } else { showRoborockMsg('error', data.error); }
+    } catch (e) { showRoborockMsg('error', 'Errore: ' + e.message); }
 }
 
 function updateRoborockControls() {
@@ -662,6 +700,8 @@ function showRoborockMsg(type, text) {
 }
 
 document.getElementById('roborockToken').addEventListener('input', updateRoborockControls);
+
+loadRoborockConfig();
 
 function checkRoborockInResults(devices) {
     const panel = document.getElementById('roborockControlPanel');
