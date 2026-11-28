@@ -81,7 +81,7 @@ REGISTER_MANIFEST = {
     },
     "permissions": ["CONTROL_POWER", "CONTROL_AUDIO", "CONTROL_INPUT_TV",
                     "LAUNCH", "READ_INSTALLED_APPS", "READ_CURRENT_CHANNEL",
-                    "CONTROL_DISPLAY", "TEST_SECURE", "READ_TV_CURRENT_TIME"],
+                    "READ_TV_CHANNEL_LIST", "CONTROL_DISPLAY", "TEST_SECURE", "READ_TV_CURRENT_TIME"],
     "signatures": [{"signatureVersion": 1, "signature": ""}],
 }
 
@@ -200,6 +200,35 @@ class LGWebOSClient:
     def get_apps(self) -> list:
         resp = self.send_command("ssap://com.webos.applicationManager/listApps")
         return resp.get("payload", {}).get("apps", [])
+
+    # --- Canali (ingresso TV/antenna) ---
+
+    def channel_up(self) -> bool:
+        return self._ok(self.send_command("ssap://tv/channelUp"))
+
+    def channel_down(self) -> bool:
+        return self._ok(self.send_command("ssap://tv/channelDown"))
+
+    def get_current_channel(self) -> dict:
+        p = self.send_command("ssap://tv/getCurrentChannel").get("payload", {})
+        return {"id": p.get("channelId"), "number": p.get("channelNumber"),
+                "name": p.get("channelName")}
+
+    def get_channels(self) -> list:
+        p = self.send_command("ssap://tv/getChannelList").get("payload", {})
+        return [{"id": c.get("channelId"), "number": c.get("channelNumber"),
+                 "name": c.get("channelName")}
+                for c in p.get("channelList", []) if c.get("channelId")]
+
+    def open_channel(self, channel_id: str = None, number: str = None) -> bool:
+        """Sintonizza per channelId; con il solo numero lo cerca nella lista canali."""
+        if not channel_id and number:
+            match = next((c for c in self.get_channels()
+                          if str(c["number"]) == str(number)), None)
+            if match:
+                channel_id = match["id"]
+        params = {"channelId": channel_id} if channel_id else {"channelNumber": str(number)}
+        return self._ok(self.send_command("ssap://tv/openChannel", params))
 
 
 # ---------------------------------------------------------------------------

@@ -126,6 +126,32 @@
                 </div>
             </div>
             
+            <div class="form-row" style="margin-bottom: 15px; align-items: flex-end;">
+                <div class="form-group" style="flex: 0 0 auto; min-width: 0;">
+                    <label>Canale</label>
+                    <div class="btn-group">
+                        <button class="btn btn-primary" onclick="tvChannelStep('down')" id="btnTvChDown" disabled>◀ CH−</button>
+                        <button class="btn btn-primary" onclick="tvChannelStep('up')" id="btnTvChUp" disabled>CH+ ▶</button>
+                    </div>
+                </div>
+                <div class="form-group" style="flex: 0 0 140px; min-width: 0;">
+                    <label for="tvChannelNumber">Numero</label>
+                    <input type="text" id="tvChannelNumber" inputmode="numeric" placeholder="es. 5" disabled
+                           onkeydown="if (event.key === 'Enter') tvGoToChannel()">
+                </div>
+                <div class="form-group" style="flex: 0 0 auto; min-width: 0;">
+                    <div class="btn-group">
+                        <button class="btn btn-secondary" onclick="tvGoToChannel()" id="btnTvChGo" disabled>Vai</button>
+                        <button class="btn btn-secondary" onclick="tvGetChannels()" id="btnTvChannels" disabled>📋 Lista canali</button>
+                    </div>
+                </div>
+                <div class="form-group" style="align-self: center;">
+                    <span id="tvCurrentChannel" class="text-muted">Canale: —</span>
+                </div>
+            </div>
+
+            <div id="tvChannelsList" style="display: none; margin-bottom: 15px; max-height: 250px; overflow-y: auto;"></div>
+
             <div class="btn-group" style="margin-bottom: 15px;">
                 <button class="btn btn-secondary" onclick="tvGetApps()" id="btnTvApps" disabled>📱 Lista App</button>
                 <button class="btn btn-secondary" onclick="tvLaunchApp('netflix')" id="btnTvNetflix" disabled>🎬 Netflix</button>
