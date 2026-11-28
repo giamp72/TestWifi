@@ -38,6 +38,116 @@ MAC_RE = re.compile(r"([0-9a-fA-F]{1,2}[:-]){5}[0-9a-fA-F]{1,2}")
 IP_RE = re.compile(r"\b(\d{1,3}(?:\.\d{1,3}){3})\b")
 
 
+# Prefissi MAC (OUI) noti per Roborock / Xiaomi
+# Fonte: IEEE OUI database + dispositivi noti
+ROBOROCK_OUIS = {
+    "34:ce:00",  # Roborock (S7, S7 MaxV, Q7, Q8, S6 MaxV)
+    "28:6c:07",  # Roborock
+    "d0:52:a8",  # Roborock (S6, S6 MaxV, S5 Max)  <-- S6 MaxV
+    "b4:4b:d6",  # Roborock (S5)
+    "f4:5c:89",  # Roborock
+    "8c:85:90",  # Roborock
+    "50:6b:8d",  # Xiaomi (include Roborock)
+    "3c:47:11",  # Xiaomi
+    "64:09:80",  # Xiaomi
+    "64:90:c1",  # Roborock S6 MaxV (nuovo lotto)  <-- AGGIUNTO
+    "88:0d:43",  # Xiaomi
+    "a4:56:02",  # Xiaomi
+    "ac:37:43",  # Xiaomi
+    "28:c2:dd",  # Xiaomi / Roborock
+    "34:80:b3",  # Xiaomi
+    "68:3e:34",  # Xiaomi
+    "9c:99:a0",  # Xiaomi
+    "b0:d5:9d",  # Xiaomi
+    "dc:4f:22",  # Xiaomi
+    "e0:76:d0",  # Xiaomi
+    "f8:0f:41",  # Xiaomi
+}
+
+# Prefissi MAC (OUI) noti per LG Electronics
+LG_OUIS = {
+    "00:1a:79",  # LG Electronics
+    "00:1d:6a",  # LG Electronics
+    "00:24:8c",  # LG Electronics
+    "00:e0:64",  # LG Electronics
+    "10:6f:3f",  # LG Electronics
+    "20:28:bc",  # LG Electronics (nuovo - TV 20:28:bc:b4:fc:b4)
+    "30:46:9a",  # LG Electronics
+    "3c:cd:93",  # LG Electronics
+    "40:16:3b",  # LG Electronics
+    "44:03:2c",  # LG Electronics
+    "48:5d:36",  # LG Electronics
+    "54:4e:90",  # LG Electronics
+    "58:56:3c",  # LG Electronics
+    "5c:8d:4e",  # LG Electronics
+    "60:01:94",  # LG Electronics
+    "64:a6:51",  # LG Electronics
+    "70:0b:7c",  # LG Electronics
+    "74:d0:2b",  # LG Electronics
+    "78:44:76",  # LG Electronics
+    "7c:7a:91",  # LG Electronics
+    "80:2a:a8",  # LG Electronics
+    "84:3a:4b",  # LG Electronics
+    "90:4c:e5",  # LG Electronics
+    "94:65:9c",  # LG Electronics
+    "98:d3:31",  # LG Electronics
+    "a0:8c:fd",  # LG Electronics
+    "bc:5f:f4",  # LG Electronics
+    "c0:49:ef",  # LG Electronics
+    "c4:41:1e",  # LG Electronics
+    "c8:7b:23",  # LG Electronics
+    "cc:46:d6",  # LG Electronics
+    "d4:3d:7e",  # LG Electronics
+    "d8:4f:37",  # LG Electronics
+    "e4:3e:d7",  # LG Electronics
+    "e8:4e:84",  # LG Electronics
+    "ec:4f:82",  # LG Electronics
+    "f0:18:98",  # LG Electronics
+}
+
+
+def is_roborock_mac(mac: str) -> bool:
+    """Verifica se il MAC appartiene a un dispositivo Roborock/Xiaomi noto."""
+    if not mac:
+        return False
+    mac_prefix = mac[:8].lower()
+    return mac_prefix in ROBOROCK_OUIS
+
+
+def is_lg_mac(mac: str) -> bool:
+    """Verifica se il MAC appartiene a un dispositivo LG Electronics noto."""
+    if not mac:
+        return False
+    mac_prefix = mac[:8].lower()
+    return mac_prefix in LG_OUIS
+
+
+def detect_device_type(mac: str) -> str:
+    """Rileva il tipo di dispositivo basato sul prefisso MAC."""
+    if not mac:
+        return ""
+    mac_prefix = mac[:8].lower()
+    if mac_prefix in ROBOROCK_OUIS:
+        # Identifica modelli specifici Roborock
+        if mac_prefix in ("d0:52:a8", "64:90:c1"):
+            return "Roborock S6 MaxV"
+        elif mac_prefix == "34:ce:00":
+            return "Roborock S7/S7 MaxV/Q7/Q8"
+        elif mac_prefix == "b4:4b:d6":
+            return "Roborock S5"
+        elif mac_prefix == "8c:85:90":
+            return "Roborock (recenti)"
+        elif mac_prefix in ("50:6b:8d", "3c:47:11", "64:09:80", "88:0d:43",
+                            "a4:56:02", "ac:37:43", "28:c2:dd", "34:80:b3",
+                            "68:3e:34", "9c:99:a0", "b0:d5:9d", "dc:4f:22",
+                            "e0:76:d0", "f8:0f:41"):
+            return "Xiaomi / Roborock"
+        return "Roborock/Xiaomi"
+    elif mac_prefix in LG_OUIS:
+        return "LG Electronics"
+    return ""
+
+
 @dataclass
 class Device:
     ip: str
@@ -46,6 +156,9 @@ class Device:
     vendor: str = ""
     ping: bool = False
     notes: list[str] = field(default_factory=list)
+    is_roborock: bool = False
+    is_lg: bool = False
+    device_type: str = ""
 
 
 # ---------------------------------------------------------------------------
@@ -228,6 +341,64 @@ def load_oui(path: Path) -> dict[str, str]:
 
 
 # ---------------------------------------------------------------------------
+# Scansione (usata sia dalla riga di comando sia da web_app.py)
+# ---------------------------------------------------------------------------
+
+def resolve_network(network: str | None, my_ip: str) -> tuple[ipaddress.IPv4Network, bool]:
+    """Restituisce (rete, stimata). 'stimata' e' True se si e' ripiegato su /24."""
+    if network:
+        return ipaddress.IPv4Network(network, strict=False), False
+    prefix = detect_prefix(my_ip)
+    if prefix is None:
+        return ipaddress.IPv4Network(f"{my_ip}/24", strict=False), True
+    return ipaddress.IPv4Network(f"{my_ip}/{prefix}", strict=False), False
+
+
+def scan(net: ipaddress.IPv4Network, my_ip: str, timeout_ms: int = 1000,
+         workers: int = 64, oui: dict[str, str] | None = None,
+         resolve_names: bool = True, detect_roborock: bool = True,
+         detect_lg: bool = True) -> list[Device]:
+    """Ping sweep + tabella ARP + DNS inverso. Restituisce i dispositivi ordinati per IP."""
+    hosts = [str(h) for h in net.hosts()]
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        ping_ok = dict(zip(hosts, pool.map(lambda h: ping(h, timeout_ms), hosts)))
+
+    devices: dict[str, Device] = {}
+    for ip, mac in read_arp_table().items():
+        if ipaddress.IPv4Address(ip) in net and is_useful_mac(mac):
+            devices[ip] = Device(ip=ip, mac=mac)
+    for ip, ok in ping_ok.items():
+        if ok:
+            devices.setdefault(ip, Device(ip=ip)).ping = True
+
+    if ipaddress.IPv4Address(my_ip) in net:
+        devices.setdefault(my_ip, Device(ip=my_ip, ping=True)).notes.append("questo computer")
+
+    if resolve_names and devices:
+        with ThreadPoolExecutor(max_workers=32) as pool:
+            for dev, name in zip(devices.values(), pool.map(reverse_dns, devices.keys())):
+                dev.hostname = name
+
+    for dev in devices.values():
+        if not dev.mac:
+            continue
+        if is_random_mac(dev.mac):
+            dev.notes.append("MAC privato/casuale")
+        elif oui:
+            dev.vendor = oui.get(dev.mac[:8], "")
+        if detect_roborock and is_roborock_mac(dev.mac):
+            dev.is_roborock = True
+            dev.device_type = detect_device_type(dev.mac)
+            dev.notes.append(f"🤖 {dev.device_type}")
+        elif detect_lg and is_lg_mac(dev.mac):
+            dev.is_lg = True
+            dev.device_type = "LG Electronics"
+            dev.notes.append("📺 LG Electronics")
+
+    return sorted(devices.values(), key=lambda d: ipaddress.IPv4Address(d.ip))
+
+
+# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
@@ -245,42 +416,32 @@ def main() -> int:
     ap.add_argument("--csv", type=Path, help="salva il risultato in un file CSV")
     ap.add_argument("--max-hosts", type=int, default=MAX_HOSTS_DEFAULT,
                     help=f"limite di sicurezza sugli indirizzi (default {MAX_HOSTS_DEFAULT})")
+    ap.add_argument("--roborock", action="store_true",
+                    help="evidenzia dispositivi Roborock/Xiaomi noti")
+    ap.add_argument("--lg", action="store_true",
+                    help="evidenzia dispositivi LG Electronics noti")
     args = ap.parse_args()
+    sys.stdout.reconfigure(errors="replace")  # emoji su console/pipe non UTF-8 (Windows)
 
     my_ip = local_ip()
-    if args.network:
-        net = ipaddress.IPv4Network(args.network, strict=False)
-    else:
-        prefix = detect_prefix(my_ip)
-        if prefix is None:
-            print("! Subnet mask non rilevata, uso /24. Puoi indicarla con --network.",
-                  file=sys.stderr)
-            prefix = 24
-        net = ipaddress.IPv4Network(f"{my_ip}/{prefix}", strict=False)
+    try:
+        net, guessed = resolve_network(args.network, my_ip)
+    except ValueError as e:
+        print(f"! Rete non valida: {e}", file=sys.stderr)
+        return 2
+    if guessed:
+        print("! Subnet mask non rilevata, uso /24. Puoi indicarla con --network.",
+              file=sys.stderr)
 
-    hosts = [str(h) for h in net.hosts()]
-    if len(hosts) > args.max_hosts:
-        print(f"! La rete {net} ha {len(hosts)} indirizzi (limite {args.max_hosts}). "
+    n_hosts = net.num_addresses - 2 if net.prefixlen < 31 else net.num_addresses
+    if n_hosts > args.max_hosts:
+        print(f"! La rete {net} ha {n_hosts} indirizzi (limite {args.max_hosts}). "
               f"Usa --network con una sottorete piu' piccola o alza --max-hosts.",
               file=sys.stderr)
         return 2
 
-    print(f"Questo computer: {my_ip}  -  rete: {net}  ({len(hosts)} indirizzi)")
+    print(f"Questo computer: {my_ip}  -  rete: {net}  ({n_hosts} indirizzi)")
     print("Scansione in corso...", flush=True)
-
-    with ThreadPoolExecutor(max_workers=args.workers) as pool:
-        ping_ok = dict(zip(hosts, pool.map(lambda h: ping(h, args.timeout), hosts)))
-
-    arp = read_arp_table()
-    devices: dict[str, Device] = {}
-    for ip, mac in arp.items():
-        if ipaddress.IPv4Address(ip) in net and is_useful_mac(mac):
-            devices[ip] = Device(ip=ip, mac=mac)
-    for ip, ok in ping_ok.items():
-        if ok:
-            devices.setdefault(ip, Device(ip=ip)).ping = True
-
-    devices.setdefault(my_ip, Device(ip=my_ip, ping=True)).notes.append("questo computer")
 
     oui = {}
     if args.oui:
@@ -289,24 +450,25 @@ def main() -> int:
         except OSError as e:
             print(f"! Impossibile leggere {args.oui}: {e}", file=sys.stderr)
 
-    if not args.no_dns:
-        with ThreadPoolExecutor(max_workers=32) as pool:
-            for dev, name in zip(devices.values(),
-                                 pool.map(reverse_dns, devices.keys())):
-                dev.hostname = name
-
-    for dev in devices.values():
-        if dev.mac:
-            if is_random_mac(dev.mac):
-                dev.notes.append("MAC privato/casuale")
-            elif oui:
-                dev.vendor = oui.get(dev.mac[:8], "")
-
-    rows = sorted(devices.values(), key=lambda d: ipaddress.IPv4Address(d.ip))
+    rows = scan(net, my_ip, timeout_ms=args.timeout, workers=args.workers,
+                oui=oui, resolve_names=not args.no_dns)
 
     headers = ["IP", "MAC", "Produttore", "Nome host", "Ping", "Note"]
-    table = [[d.ip, d.mac or "-", d.vendor or "-", d.hostname or "-",
-              "si" if d.ping else "no", ", ".join(d.notes)] for d in rows]
+    if args.roborock:
+        headers.insert(2, "Roborock")
+    if args.lg:
+        # Dopo la colonna Roborock, se presente (stesso ordine delle righe)
+        headers.insert(3 if args.roborock else 2, "LG")
+    table = []
+    for d in rows:
+        row = [d.ip, d.mac or "-"]
+        if args.roborock:
+            row.append("🤖 SÌ" if d.is_roborock else "no")
+        if args.lg:
+            row.append("📺 SÌ" if d.is_lg else "no")
+        row.extend([d.vendor or "-", d.hostname or "-",
+                    "si" if d.ping else "no", ", ".join(d.notes)])
+        table.append(row)
     widths = [max(len(h), *(len(r[i]) for r in table)) for i, h in enumerate(headers)]
     print()
     print("  ".join(h.ljust(w) for h, w in zip(headers, widths)))
