@@ -10,6 +10,7 @@ chiunque potrebbe accendere/spegnere la TV o comandare il robot.
 from __future__ import annotations
 
 import ipaddress
+import json
 import re
 import threading
 import time
@@ -30,7 +31,20 @@ app = Flask(__name__)
 
 # Valori di default; l'interfaccia invia comunque IP/MAC a ogni richiesta.
 TV_CONFIG = {"ip": "192.168.1.3", "mac": "c0:49:ef:23:01:58"}
-ROBOROCK_CONFIG = {"ip": "", "token": ""}
+
+# IP e token del Roborock salvati su disco (file escluso da git).
+ROBOROCK_FILE = BASE_DIR / "roborock_config.json"
+
+
+def load_roborock_config() -> dict:
+    try:
+        saved = json.loads(ROBOROCK_FILE.read_text(encoding="utf-8"))
+        return {"ip": str(saved.get("ip", "")), "token": str(saved.get("token", ""))}
+    except (OSError, ValueError, AttributeError):
+        return {"ip": "", "token": ""}
+
+
+ROBOROCK_CONFIG = load_roborock_config()
 
 scan_jobs: dict[str, dict] = {}
 webos_clients: dict[str, LGWebOSClient] = {}
@@ -291,6 +305,49 @@ def tv_launch_app():
     return tv_command(act)
 
 
+@app.route("/api/tv/channel", methods=["POST"])
+def tv_channel():
+    """Cambio canale: {"action": "up"|"down"} oppure {"channel_id": ...} / {"number": ...}."""
+    data = json_body()
+    action = data.get("action")
+    channel_id = str(data.get("channel_id") or "").strip()
+    number = str(data.get("number") or "").strip()
+    if action not in ("up", "down", None):
+        raise BadRequest("action deve essere 'up' o 'down'")
+    if not action and not channel_id and not number:
+        raise BadRequest("Serve action, channel_id o number")
+    if number and not re.fullmatch(r"\d{1,4}(-\d{1,3})?", number):
+        raise BadRequest("Numero canale non valido")
+
+    def act(client):
+        if action == "up":
+            ok = client.channel_up()
+        elif action == "down":
+            ok = client.channel_down()
+        else:
+            ok = client.open_channel(channel_id or None, number or None)
+        if not ok:
+            return error("Cambio canale fallito (la TV e' sull'ingresso TV/antenna?)")
+        return jsonify({"success": True, "channel": client.get_current_channel()})
+    return tv_command(act)
+
+
+@app.route("/api/tv/current_channel", methods=["POST"])
+def tv_current_channel():
+    return tv_command(lambda client: jsonify({"success": True, "channel": client.get_current_channel()}))
+
+
+@app.route("/api/tv/channels", methods=["POST"])
+def tv_channels():
+    def act(client):
+        channels = client.get_channels()
+        if not channels:
+            return error("Nessun canale ricevuto (serve l'ingresso TV e il permesso lista canali: "
+                         "elimina tv_keys.json e riconnetti se la TV non lo concede)")
+        return jsonify({"success": True, "channels": channels})
+    return tv_command(act)
+
+
 @app.route("/api/tv/status", methods=["GET", "POST"])
 def tv_status():
     cfg = tv_config()
@@ -343,15 +400,32 @@ def roborock_command(action, message: str):
     return jsonify({"success": True, "message": message, "result": resp.get("result")})
 
 
+@app.route("/api/roborock/config", methods=["GET"])
+def roborock_get_config():
+    # Il token non viene mai rimandato al browser: solo se c'e' o no.
+    return jsonify({"ip": ROBOROCK_CONFIG["ip"], "has_token": bool(ROBOROCK_CONFIG["token"])})
+
+
 @app.route("/api/roborock/config", methods=["POST"])
 def roborock_save_config():
     data = json_body()
     ip = check_ip(data.get("ip", ""))
     token = str(data.get("token") or "").strip().lower()
-    if token and not valid_token(token):
+    if data.get("forget_token"):
+        token = ""
+    elif not token:
+        token = ROBOROCK_CONFIG["token"]  # campo vuoto: tieni quello salvato
+    elif not valid_token(token):
         raise BadRequest("Token non valido (32 caratteri esadecimali)")
     ROBOROCK_CONFIG.update(ip=ip, token=token)
-    return jsonify({"success": True, "message": f"Configurazione Roborock aggiornata: {ip}"})
+    try:
+        ROBOROCK_FILE.write_text(json.dumps(ROBOROCK_CONFIG, indent=2), encoding="utf-8")
+        saved = "salvata"
+    except OSError as e:
+        saved = f"non salvata su disco ({e})"
+    return jsonify({"success": True, "has_token": bool(token),
+                    "message": f"Configurazione Roborock {saved}: {ip}"
+                               + ("" if token else " (nessun token)")})
 
 
 @app.route("/api/roborock/status", methods=["POST"])

@@ -238,6 +238,13 @@ loadNetworkInfo();
 
 let tvConnected = false;
 
+const TV_CONTROL_IDS = ['btnTvPowerOff', 'btnTvApps', 'btnTvNetflix', 'btnTvYoutube', 'tvVolume', 'tvMute',
+     'btnTvChUp', 'btnTvChDown', 'btnTvChGo', 'btnTvChannels', 'tvChannelNumber'];
+
+function setTvControlsEnabled(enabled) {
+    TV_CONTROL_IDS.forEach(id => { document.getElementById(id).disabled = !enabled; });
+}
+
 async function loadTVStatus() {
     try {
         const config = getTVConfig();
@@ -263,17 +270,13 @@ async function loadTVStatus() {
         document.getElementById('tvIp').value = data.ip;
         document.getElementById('tvMac').value = data.mac;
         
-        document.getElementById('btnTvPowerOff').disabled = !data.connected;
-        document.getElementById('btnTvApps').disabled = !data.connected;
-        document.getElementById('btnTvNetflix').disabled = !data.connected;
-        document.getElementById('btnTvYoutube').disabled = !data.connected;
-        document.getElementById('tvVolume').disabled = !data.connected;
-        document.getElementById('tvMute').disabled = !data.connected;
+        setTvControlsEnabled(data.connected);
         
         tvConnected = data.connected;
         
         if (data.connected) {
             tvGetVolume();
+            tvRefreshChannel();
         }
     } catch (e) {
         console.error('Errore caricamento stato TV:', e);
@@ -397,12 +400,7 @@ async function tvConnect() {
         if (data.success) {
             showTvMsg('success', data.message);
             tvConnected = true;
-            document.getElementById('btnTvPowerOff').disabled = false;
-            document.getElementById('btnTvApps').disabled = false;
-            document.getElementById('btnTvNetflix').disabled = false;
-            document.getElementById('btnTvYoutube').disabled = false;
-            document.getElementById('tvVolume').disabled = false;
-            document.getElementById('tvMute').disabled = false;
+            setTvControlsEnabled(true);
             loadTVStatus();
         } else {
             showTvMsg('error', data.error);
@@ -429,12 +427,7 @@ async function tvPowerOff() {
         if (data.success) {
             showTvMsg('success', data.message);
             tvConnected = false;
-            document.getElementById('btnTvPowerOff').disabled = true;
-            document.getElementById('btnTvApps').disabled = true;
-            document.getElementById('btnTvNetflix').disabled = true;
-            document.getElementById('btnTvYoutube').disabled = true;
-            document.getElementById('tvVolume').disabled = true;
-            document.getElementById('tvMute').disabled = true;
+            setTvControlsEnabled(false);
         } else { showTvMsg('error', data.error); }
     } catch (e) { showTvMsg('error', 'Errore: ' + e.message); }
     finally { btn.disabled = !tvConnected; btn.textContent = '📴 Spegni'; }
@@ -507,6 +500,80 @@ async function tvLaunchApp(appId) {
     } catch (e) { showTvMsg('error', 'Errore: ' + e.message); }
 }
 
+// --- Canali ---
+
+function tvPost(url, extra) {
+    return fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...getTVConfig(), ...extra })
+    }).then(r => r.json());
+}
+
+function showTvChannel(ch) {
+    const el = document.getElementById('tvCurrentChannel');
+    if (!ch || (ch.number == null && !ch.name)) { el.textContent = 'Canale: —'; return; }
+    el.textContent = 'Canale: ' + (ch.number ?? '?') + (ch.name ? ' · ' + ch.name : '');
+}
+
+async function tvRefreshChannel() {
+    try {
+        const data = await tvPost('/api/tv/current_channel');
+        if (data.success) showTvChannel(data.channel);
+    } catch (e) { console.error('Errore lettura canale:', e); }
+}
+
+async function tvChangeChannel(params) {
+    if (!tvConnected) return;
+    document.getElementById('tvMsg').style.display = 'none';
+    try {
+        const data = await tvPost('/api/tv/channel', params);
+        if (data.success) showTvChannel(data.channel); else showTvMsg('error', data.error);
+    } catch (e) { showTvMsg('error', 'Errore: ' + e.message); }
+}
+
+function tvChannelStep(direction) {
+    tvChangeChannel({ action: direction });
+}
+
+function tvGoToChannel() {
+    const input = document.getElementById('tvChannelNumber');
+    const number = input.value.trim();
+    if (!/^\d{1,4}(-\d{1,3})?$/.test(number)) {
+        showTvMsg('error', 'Inserisci un numero di canale valido (es. 5 o 501)');
+        return;
+    }
+    tvChangeChannel({ number: number });
+}
+
+async function tvGetChannels() {
+    const btn = document.getElementById('btnTvChannels');
+    const listDiv = document.getElementById('tvChannelsList');
+    btn.disabled = true; btn.textContent = 'Caricamento...';
+    document.getElementById('tvMsg').style.display = 'none';
+    listDiv.style.display = 'none';
+    try {
+        const data = await tvPost('/api/tv/channels');
+        if (data.success) {
+            listDiv.innerHTML = '<h4>Canali:</h4>';
+            const ul = document.createElement('ul');
+            ul.style.cssText = 'list-style: none; padding: 0;';
+            data.channels.forEach(ch => {
+                const li = document.createElement('li');
+                li.style.cssText = 'padding: 6px 8px; border-bottom: 1px solid #eee; cursor: pointer;';
+                li.addEventListener('click', () => tvChangeChannel({ channel_id: ch.id }));
+                const num = document.createElement('strong');
+                num.textContent = (ch.number ?? '') + ' ';
+                li.append(num, document.createTextNode(ch.name || ch.id));
+                ul.appendChild(li);
+            });
+            listDiv.appendChild(ul); listDiv.style.display = 'block';
+            showTvMsg('success', data.channels.length + ' canali - Clicca per sintonizzare');
+        } else { showTvMsg('error', data.error); }
+    } catch (e) { showTvMsg('error', 'Errore: ' + e.message); }
+    finally { btn.disabled = !tvConnected; btn.textContent = '📋 Lista canali'; }
+}
+
 function showTvMsg(type, text) {
     const msg = document.getElementById('tvMsg');
     msg.className = 'status ' + type; msg.textContent = text; msg.style.display = 'block';
@@ -546,16 +613,54 @@ async function roborockSaveConfig() {
         const data = await resp.json();
         if (data.success) {
             showRoborockMsg('success', data.message);
-            updateRoborockControls();
+            setRoborockTokenSaved(data.has_token);
             if (hasRoborockToken()) roborockGetStatus();
         }
         else { showRoborockMsg('error', data.error); }
     } catch (e) { showRoborockMsg('error', 'Errore: ' + e.message); }
-    finally { btn.disabled = false; btn.textContent = '💾 Applica Config'; }
+    finally { btn.disabled = false; btn.textContent = '💾 Salva Config'; }
+}
+
+// Il token salvato resta sul server: qui sappiamo solo se esiste.
+let roborockTokenSaved = false;
+
+function setRoborockTokenSaved(saved) {
+    roborockTokenSaved = !!saved;
+    const field = document.getElementById('roborockToken');
+    field.value = '';  // non lasciare il token in chiaro nella pagina
+    field.placeholder = saved ? '✅ Token salvato (scrivine uno nuovo per sostituirlo)' : 'Token 32 caratteri hex';
+    document.getElementById('btnRbForgetToken').style.display = saved ? '' : 'none';
+    updateRoborockControls();
 }
 
 function hasRoborockToken() {
-    return /^[0-9a-fA-F]{32}$/.test(document.getElementById('roborockToken').value.trim());
+    const typed = document.getElementById('roborockToken').value.trim();
+    return typed === '' ? roborockTokenSaved : /^[0-9a-fA-F]{32}$/.test(typed);
+}
+
+async function loadRoborockConfig() {
+    try {
+        const data = await (await fetch('/api/roborock/config')).json();
+        if (data.ip) document.getElementById('roborockIp').value = data.ip;
+        setRoborockTokenSaved(data.has_token);
+        if (data.ip && data.has_token) roborockGetStatus();
+    } catch (e) {
+        console.error('Errore caricamento config Roborock:', e);
+    }
+}
+
+async function roborockForgetToken() {
+    const ip = document.getElementById('roborockIp').value.trim();
+    try {
+        const resp = await fetch('/api/roborock/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ip: ip, forget_token: true }) });
+        const data = await resp.json();
+        if (data.success) {
+            roborockConnected = false;
+            setRoborockTokenSaved(false);
+            document.getElementById('roborockStatusDetail').style.display = 'none';
+            showRoborockMsg('success', 'Token cancellato');
+        } else { showRoborockMsg('error', data.error); }
+    } catch (e) { showRoborockMsg('error', 'Errore: ' + e.message); }
 }
 
 function updateRoborockControls() {
@@ -662,6 +767,8 @@ function showRoborockMsg(type, text) {
 }
 
 document.getElementById('roborockToken').addEventListener('input', updateRoborockControls);
+
+loadRoborockConfig();
 
 function checkRoborockInResults(devices) {
     const panel = document.getElementById('roborockControlPanel');
