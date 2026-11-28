@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Scan WiFi - Interfaccia Web</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="container">
+        <h1>📡 Scan WiFi - Interfaccia Web</h1>
+        
+        <div class="card">
+            <h2>Configurazione Scansione</h2>
+            <div id="networkInfo" class="network-info" style="display: none;"></div>
+            
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="network">Sottorete (es. 192.168.1.0/24)</label>
+                    <input type="text" id="network" placeholder="Rilevamento automatico">
+                </div>
+                <div class="form-group">
+                    <label for="timeout">Timeout ping (ms)</label>
+                    <input type="number" id="timeout" value="1000" min="100" max="10000">
+                </div>
+                <div class="form-group">
+                    <label for="workers">Thread paralleli</label>
+                    <input type="number" id="workers" value="64" min="1" max="256">
+                </div>
+            </div>
+            
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="ouiFile">File OUI IEEE (opzionale)</label>
+                    <input type="text" id="ouiFile" placeholder="oui.txt">
+                </div>
+                <div class="form-group">
+                    <label for="maxHosts">Max host da scansionare</label>
+                    <input type="number" id="maxHosts" value="1024" min="1" max="65536">
+                </div>
+                <div class="form-group checkbox-group" style="align-self: flex-end;">
+                    <input type="checkbox" id="noDns">
+                    <label for="noDns">Disabilita risoluzione DNS</label>
+                </div>
+                <div class="form-group checkbox-group" style="align-self: flex-end;">
+                    <input type="checkbox" id="detectRoborock" checked>
+                    <label for="detectRoborock">🤖 Rileva Roborock/Xiaomi</label>
+                </div>
+                <div class="form-group checkbox-group" style="align-self: flex-end;">
+                    <input type="checkbox" id="detectLg" checked>
+                    <label for="detectLg">📺 Rileva LG Electronics</label>
+                </div>
+            </div>
+            
+            <div class="btn-group">
+                <button id="btnScan" class="btn btn-primary" onclick="startScan()"><span id="btnText">Avvia Scansione</span></button>
+                <button id="btnCancel" class="btn btn-secondary" onclick="cancelScan()" disabled>Annulla</button>
+                <button id="btnExport" class="btn btn-secondary" onclick="exportCSV()" disabled>Esporta CSV</button>
+            </div>
+            
+            <div id="status" class="status"></div>
+            <div id="progress" class="progress"><div id="progressBar" class="progress-bar"></div></div>
+        </div>
+        
+        <div class="card">
+            <h2>Risultati <span id="deviceCount" class="text-muted"></span></h2>
+            <div class="table-container">
+                <table id="resultsTable">
+                    <thead>
+                        <tr>
+                            <th>IP</th>
+                            <th>MAC</th>
+                            <th>🤖 Roborock</th>
+                            <th>📺 LG</th>
+                            <th>Produttore</th>
+                            <th>Nome Host</th>
+                            <th>Ping</th>
+                            <th>Note</th>
+                        </tr>
+                    </thead>
+                    <tbody id="resultsBody"></tbody>
+                </table>
+            </div>
+            <p id="emptyMessage" class="text-muted" style="text-align: center; padding: 20px;">
+                Nessun dispositivo trovato. Clicca "Avvia Scansione" per iniziare.
+            </p>
+        </div>
+        
+        <!-- TV LG Control Panel -->
+        <div class="card" id="tvControlPanel" style="display: none;">
+            <h2>📺 Controllo TV LG</h2>
+            <div id="tvStatus" class="network-info" style="display: none;"></div>
+            
+            <div class="form-row">
+                <div class="form-group" style="flex: 3;">
+                    <label>IP TV</label>
+                    <input type="text" id="tvIp" value="192.168.1.3" placeholder="es. 192.168.1.3">
+                </div>
+                <div class="form-group" style="flex: 3;">
+                    <label>MAC TV</label>
+                    <input type="text" id="tvMac" value="c0:49:ef:23:01:58" placeholder="es. c0:49:ef:23:01:58">
+                </div>
+                <div class="form-group checkbox-group" style="align-self: flex-end; flex: 1;">
+                    <button class="btn btn-primary" id="btnTvSaveConfig" onclick="tvSaveConfig()" style="height: 38px;">💾 Applica IP/MAC</button>
+                </div>
+            </div>
+            
+            <div class="btn-group" style="margin-bottom: 15px;">
+                <button class="btn btn-success" onclick="tvWake()" id="btnTvWake">🔌 Accendi (Wake on LAN)</button>
+                <button class="btn btn-primary" onclick="tvConnect()" id="btnTvConnect">🔗 Connetti WebOS</button>
+                <button class="btn btn-danger" onclick="tvPowerOff()" id="btnTvPowerOff" disabled>📴 Spegni</button>
+            </div>
+            
+            <div class="form-row" style="margin-bottom: 15px;">
+                <div class="form-group" style="flex: 2;">
+                    <label>Volume</label>
+                    <input type="range" id="tvVolume" min="0" max="100" value="50" oninput="tvVolumeLabel.value = this.value" disabled>
+                </div>
+                <div class="form-group" style="flex: 0 0 60px;">
+                    <label>&nbsp;</label>
+                    <output id="tvVolumeLabel" style="display: block; text-align: center; margin-top: 25px; font-weight: bold;">50</output>
+                </div>
+                <div class="form-group checkbox-group" style="align-self: flex-end; flex: 1;">
+                    <input type="checkbox" id="tvMute" onchange="tvMuteToggle()" disabled>
+                    <label for="tvMute">🔇 Muto</label>
+                </div>
+            </div>
+            
+            <div class="btn-group" style="margin-bottom: 15px;">
+                <button class="btn btn-secondary" onclick="tvGetApps()" id="btnTvApps" disabled>📱 Lista App</button>
+                <button class="btn btn-secondary" onclick="tvLaunchApp('netflix')" id="btnTvNetflix" disabled>🎬 Netflix</button>
+                <button class="btn btn-secondary" onclick="tvLaunchApp('youtube.leanback.v4')" id="btnTvYoutube" disabled>▶️ YouTube</button>
+            </div>
+            
+            <div id="tvAppsList" style="display: none; margin-top: 15px; max-height: 200px; overflow-y: auto;"></div>
+            
+            <div id="tvMsg" class="status" style="display: none;"></div>
+        </div>
+        
+        <!-- Roborock Control Panel -->
+        <div class="card" id="roborockControlPanel">
+            <h2>🤖 Controllo Roborock</h2>
+            <div id="roborockStatus" class="network-info" style="display: none;"></div>
+            
+            <div class="form-row">
+                <div class="form-group" style="flex: 3;">
+                    <label>IP Roborock</label>
+                    <input type="text" id="roborockIp" value="" placeholder="es. 192.168.1.50">
+                </div>
+                <div class="form-group" style="flex: 3;">
+                    <label>Token (32 char hex)</label>
+                    <input type="text" id="roborockToken" value="" placeholder="Token 32 caratteri hex">
+                </div>
+                <div class="form-group checkbox-group" style="align-self: flex-end; flex: 1;">
+                    <button class="btn btn-primary" id="btnRbSaveConfig" onclick="roborockSaveConfig()" style="height: 38px;">💾 Applica Config</button>
+                </div>
+            </div>
+            
+            <div class="btn-group" style="margin-bottom: 15px;">
+                <button class="btn btn-success" onclick="roborockStartClean()" id="btnRbStart" disabled>🧹 Avvia Pulizia</button>
+                <button class="btn btn-warning" onclick="roborockPauseClean()" id="btnRbPause" disabled>⏸️ Pausa</button>
+                <button class="btn btn-danger" onclick="roborockStopClean()" id="btnRbStop" disabled>⏹️ Stop</button>
+            </div>
+            
+            <div class="btn-group" style="margin-bottom: 15px;">
+                <button class="btn btn-primary" onclick="roborockHome()" id="btnRbHome" disabled>🏠 Torna Base</button>
+                <button class="btn btn-secondary" onclick="roborockFindMe()" id="btnRbFind" disabled>🔊 Trova Robot</button>
+                <button class="btn btn-secondary" onclick="roborockGetStatus()" id="btnRbStatus" disabled>📊 Stato</button>
+            </div>
+            
+            <div class="form-row" style="margin-bottom: 15px;">
+                <div class="form-group" style="flex: 2;">
+                    <label>Modalità Pulizia</label>
+                    <select id="roborockMode" disabled>
+                        <option value="0">Standard</option>
+                        <option value="1">Silenzioso</option>
+                        <option value="2">Bilanciato</option>
+                        <option value="3">Turbo</option>
+                        <option value="4">Max</option>
+                    </select>
+                </div>
+            </div>
+            
+            <div id="roborockStatusDetail" style="display: none; margin-top: 15px; padding: 10px; background: #f5f5f5; border-radius: 4px; font-family: monospace; font-size: 12px; max-height: 200px; overflow-y: auto;"></div>
+            
+            <div id="roborockMsg" class="status" style="display: none;"></div>
+        </div>
+        
+        <div class="footer">
+            Basato su scan_wifi.py - Usa solo su reti di tua proprietà o con autorizzazione
+        </div>
+    </div>
+    <script src="/static/app.js"></script>
+</body>
+</html>
